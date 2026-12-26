@@ -299,10 +299,28 @@ static std::string StreamerName(const std::string &driver) {
 }
 
 // ---------------------------------------------------------------- provider
+#include "headset_gate.h"
+
 class Provider : public vr::IServerTrackedDeviceProvider {
  public:
   vr::EVRInitError Init(vr::IVRDriverContext *ctx) override {
     VR_INIT_SERVER_DRIVER_CONTEXT(ctx);
+    state_ = HeadsetGate::Waiting;
+    TryStart();
+    return vr::VRInitError_None;
+  }
+
+  // Only inspect the active HMD. A plugged-in Beyond may be idle during Steam Link.
+  void TryStart() {
+    auto c = vr::VRProperties()->TrackedDeviceToPropertyContainer(vr::k_unTrackedDeviceIndex_Hmd);
+    if (c == vr::k_ulInvalidPropertyContainer) return;
+    state_ = ClassifyHeadset(GetStr(c, vr::Prop_TrackingSystemName_String),
+                             GetStr(c, vr::Prop_ModelNumber_String));
+    if (state_ == HeadsetGate::Skip) {
+      vr::VRDriverLog()->Log("questlhsync: active Bigscreen Beyond, skipping initialization");
+      return;
+    }
+    if (state_ == HeadsetGate::Waiting) return;
     dir_ = DataDir();
     {
       std::lock_guard<std::mutex> g(g_log_m);
@@ -331,17 +349,20 @@ class Provider : public vr::IServerTrackedDeviceProvider {
         [](double t, const std::string &s) { if (g_sync) g_sync->Rec(t, "%s", s.c_str()); });
     link_->SetMemory(dir_ + "\\headset.txt");
     ReadSettings();
-    if (MH_Initialize() != MH_OK) { Log("MH_Initialize failed"); return vr::VRInitError_None; }
+    if (MH_Initialize() != MH_OK) { Log("MH_Initialize failed"); return; }
     HookHost("IVRServerDriverHost_006", 0, (void *)&Detour<0>);
     HookHost("IVRServerDriverHost_005", 1, (void *)&Detour<1>);
     rel_done_ = !steady_ || g_rel->Hook();  // the lighthouse driver loads first; if not, the worker retries
     link_->Start();
     run_ = true;
     worker_ = std::thread(&Provider::Worker, this);
-    return vr::VRInitError_None;
   }
 
   void Cleanup() override {
+    if (state_ != HeadsetGate::Start) {
+      VR_CLEANUP_SERVER_DRIVER_CONTEXT();
+      return;
+    }
     run_ = false;
     if (worker_.joinable()) worker_.join();
     if (g_gravity) g_gravity->Stop();
@@ -359,6 +380,8 @@ class Provider : public vr::IServerTrackedDeviceProvider {
   const char *const *GetInterfaceVersions() override { return vr::k_InterfaceVersions; }
 
   void RunFrame() override {
+    if (state_ == HeadsetGate::Waiting) TryStart();
+    if (state_ != HeadsetGate::Start) return;
     if (wired_ || ++tick_ % 45) return;  // classify devices about twice a second
     auto *props = vr::VRProperties();
     for (uint32_t i = 0; i < vr::k_unMaxTrackedDeviceCount; i++) {
@@ -469,6 +492,7 @@ class Provider : public vr::IServerTrackedDeviceProvider {
   void LeaveStandby() override {}
 
  private:
+  HeadsetGate state_ = HeadsetGate::Waiting;
   HANDLE map_ = nullptr;
   unsigned tick_ = 0;
   std::string dir_;

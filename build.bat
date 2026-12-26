@@ -3,6 +3,7 @@ rem builds the SteamVR driver (driver\questlhsync\bin\win64\driver_questlhsync.d
 rem (QuestLHSync.exe next to it) and the installer (out\QuestLHSync-Installer.exe). SteamVR must be closed to
 rem replace a loaded DLL; "build.bat overlay" builds only the dashboard app (close QuestLHSync.exe first) and
 rem "build.bat installer" only the installer. Needs Visual Studio 2022 (or its Build Tools) with C++.
+rem Use "build.bat driver" for the driver only or "build.bat test" for the headset detection tests.
 setlocal
 set VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe
 for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set VS=%%i
@@ -15,6 +16,12 @@ set OVR=third_party\openvr
 if not exist build\driver mkdir build\driver
 if not exist build\overlay mkdir build\overlay
 if not exist %OUT% mkdir %OUT%
+if /i "%1"=="test" (
+  cl /nologo /EHsc /std:c++17 /Fo:build\driver\test_gate.obj /Fe:build\driver\test_gate.exe test_gate.cpp || exit /b 1
+  build\driver\test_gate.exe || exit /b 1
+  echo Headset detection tests passed
+  exit /b 0
+)
 if /i "%1"=="overlay" goto overlay
 if /i "%1"=="installer" goto installer
 cl /nologo /LD /O2 /EHsc /std:c++17 /MT /W3 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /D_CRT_SECURE_NO_WARNINGS ^
@@ -24,6 +31,7 @@ cl /nologo /LD /O2 /EHsc /std:c++17 /MT /W3 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /D_
   /Fe:%OUT%\driver_questlhsync.dll /link /NOLOGO ws2_32.lib iphlpapi.lib shell32.lib ole32.lib setupapi.lib hid.lib || exit /b 1
 del %OUT%\driver_questlhsync.exp %OUT%\driver_questlhsync.lib 2>nul
 echo built %OUT%\driver_questlhsync.dll
+if /i "%1"=="driver" exit /b 0
 :overlay
 cl /nologo /utf-8 /O2 /EHsc /std:c++17 /MT /W3 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS ^
   /I%OVR%\headers /Fobuild\overlay\ src\overlay\overlay_main.cpp ^

@@ -1,3 +1,13 @@
+## Bigscreen Beyond and Steam Frame switching
+
+This fork checks the active SteamVR headset before installing tracking hooks or starting background work.
+With a Lighthouse headset reporting Beyond or Bigscreen Beyond, QuestLHSync stays inactive for that session.
+If headset properties are pending, the driver checks again on subsequent frames. Steam Link follows the original startup path.
+
+Keep both add-ons enabled and restart SteamVR when switching headsets. In-session hot swapping is not supported.
+For Beyond, look for `questlhsync: active Bigscreen Beyond, skipping initialization` in `vrserver.txt`.
+Run `build.bat test` to check headset detection and `build.bat driver` to build the Windows driver.
+
 # Archived
 Please update to https://github.com/LHSync/LHSync  
 
